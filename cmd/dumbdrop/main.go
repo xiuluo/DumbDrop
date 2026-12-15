@@ -73,6 +73,23 @@ func main() {
 		}
 	}()
 
+	// Optional TTL-based auto-cleanup for uploaded files (disabled by default).
+	if cfg.AutoCleanupEnabled && cfg.AutoCleanupAfter > 0 {
+		go func() {
+			mgr.CleanupExpiredFiles()
+			ticker := time.NewTicker(cfg.AutoCleanupInterval)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					mgr.CleanupExpiredFiles()
+				}
+			}
+		}()
+	}
+
 	errCh := make(chan error, 1)
 	go func() {
 		logger.Info("DumbDrop started",
@@ -81,6 +98,8 @@ func main() {
 			"upload_dir", cfg.UploadDir,
 			"max_file_size_mb", cfg.MaxFileSizeMB,
 			"pin_enabled", cfg.PIN != "",
+			"auto_cleanup_enabled", cfg.AutoCleanupEnabled,
+			"auto_cleanup_after", cfg.AutoCleanupAfter.String(),
 		)
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err

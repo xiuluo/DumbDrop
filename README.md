@@ -96,6 +96,7 @@ UPLOAD_DIR=./uploads SHOW_FILE_LIST=true go run ./cmd/dumbdrop
 - 📥 支持 `http.ServeContent` Range 断点续传与零拷贝 `sendfile` 下载
 - 🔔 支持通过 `APPRISE_URL` 异步发送上传 Webhook 通知
 - 📋 可选开启已上传文件管理（目录树查看、下载、重命名、删除）
+- ⏳ 可选开启文件自动清理（默认关闭），支持自定义保留时长并在文件列表实时展示清理倒计时
 
 ## 配置说明
 
@@ -119,6 +120,9 @@ UPLOAD_DIR=./uploads SHOW_FILE_LIST=true go run ./cmd/dumbdrop
 | `TRUSTED_PROXY_IPS` | 受信任的反代 IP/CIDR 列表（逗号分隔） | 无 | 否 |
 | `COOKIE_SECURE` | 强制设置 Cookie `Secure` 标志 | 跟随 `BASE_URL` 是否 HTTPS | 否 |
 | `MAX_RETRIES` | 前端分片上传失败最大重试次数 | `3` | 否 |
+| `AUTO_CLEANUP_ENABLED` | 是否开启定时自动清理过期文件 | `false` | 否 |
+| `AUTO_CLEANUP_AFTER` | 文件自动清理保留时长（支持 `30m`、`24h`、`7d`、`1d12h` 或纯数字小时） | `24h` | 否 |
+| `AUTO_CLEANUP_INTERVAL` | 自动清理扫描间隔（不填则自动按保留时长自适应） | 自动（30s–10m） | 否 |
 
 ## 安全机制
 

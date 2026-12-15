@@ -359,3 +359,45 @@ button:disabled {
         font-size: 1.125rem;
     }
 }
+
+/* Auto-cleanup remaining time badge */
+.cleanup-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: 8px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 500;
+    background: rgba(245, 158, 11, 0.14);
+    color: #b45309;
+    white-space: nowrap;
+}
+[data-theme="dark"] .cleanup-badge {
+    background: rgba(245, 158, 11, 0.22);
+    color: #fbbf24;
+}
+.cleanup-badge-urgent {
+    background: rgba(239, 68, 68, 0.14);
+    color: #b91c1c;
+}
+[data-theme="dark"] .cleanup-badge-urgent {
+    background: rgba(239, 68, 68, 0.24);
+    color: #f87171;
+}
+.cleanup-policy-footer {
+    margin-top: 12px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-size: 0.84rem;
+    background: rgba(59, 130, 246, 0.08);
+    color: var(--text-secondary, #64748b);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+[data-theme="dark"] .cleanup-policy-footer {
+    background: rgba(59, 130, 246, 0.15);
+    color: #cbd5e1;
+}

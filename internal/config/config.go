@@ -7,29 +7,34 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Config holds all runtime settings for DumbDrop, preserving full
 // environment variable compatibility with the original Node.js service.
 type Config struct {
-	Port              int
-	SiteTitle         string
-	MaxFileSizeMB     int64
-	MaxFileSizeBytes  int64
-	PIN               string
-	AutoUpload        bool
-	ShowFileList      bool
-	AllowedExtensions map[string]struct{}
-	UploadDir         string
-	BaseURL           string
-	AppriseURL        string
-	AppriseMessage    string
-	AppriseSizeUnit   string
-	MaxRetries        int
-	TrustProxy        bool
-	TrustedProxyCIDRs []*net.IPNet
-	CookieSecure      bool
-	ChunkMaxBytes     int64
+	Port                int
+	SiteTitle           string
+	MaxFileSizeMB       int64
+	MaxFileSizeBytes    int64
+	PIN                 string
+	AutoUpload          bool
+	ShowFileList        bool
+	AllowedExtensions   map[string]struct{}
+	UploadDir           string
+	BaseURL             string
+	AppriseURL          string
+	AppriseMessage      string
+	AppriseSizeUnit     string
+	MaxRetries          int
+	TrustProxy          bool
+	TrustedProxyCIDRs   []*net.IPNet
+	CookieSecure        bool
+	ChunkMaxBytes       int64
+	AutoCleanupEnabled  bool
+	AutoCleanupAfter    time.Duration
+	AutoCleanupAfterRaw string
+	AutoCleanupInterval time.Duration
 }
 
 // Load reads configuration from environment variables with safe defaults.
@@ -70,26 +75,100 @@ func Load() (*Config, error) {
 		chunkMaxMB = 32
 	}
 
+	autoCleanupEnabled := strings.EqualFold(strings.TrimSpace(os.Getenv("AUTO_CLEANUP_ENABLED")), "true")
+	autoCleanupRaw := getEnv("AUTO_CLEANUP_AFTER", "24h")
+	var autoCleanupAfter time.Duration
+	var autoCleanupInterval time.Duration
+	if autoCleanupEnabled {
+		d, err := ParseCleanupDuration(autoCleanupRaw)
+		if err != nil || d <= 0 {
+			return nil, fmt.Errorf("invalid AUTO_CLEANUP_AFTER %q: %w", autoCleanupRaw, err)
+		}
+		autoCleanupAfter = d
+		if rawInt := strings.TrimSpace(os.Getenv("AUTO_CLEANUP_INTERVAL")); rawInt != "" {
+			iv, err := ParseCleanupDuration(rawInt)
+			if err != nil || iv <= 0 {
+				return nil, fmt.Errorf("invalid AUTO_CLEANUP_INTERVAL %q: %w", rawInt, err)
+			}
+			autoCleanupInterval = iv
+		} else {
+			iv := autoCleanupAfter / 10
+			if iv < 30*time.Second {
+				iv = 30 * time.Second
+			}
+			if iv > 10*time.Minute {
+				iv = 10 * time.Minute
+			}
+			autoCleanupInterval = iv
+		}
+	}
+
 	return &Config{
-		Port:              port,
-		SiteTitle:         getEnv("DUMBDROP_TITLE", "DumbDrop"),
-		MaxFileSizeMB:     maxFileSizeMB,
-		MaxFileSizeBytes:  maxFileSizeMB * 1024 * 1024,
-		PIN:               strings.TrimSpace(os.Getenv("DUMBDROP_PIN")),
-		AutoUpload:        strings.EqualFold(strings.TrimSpace(os.Getenv("AUTO_UPLOAD")), "true"),
-		ShowFileList:      strings.EqualFold(strings.TrimSpace(os.Getenv("SHOW_FILE_LIST")), "true"),
-		AllowedExtensions: allowed,
-		UploadDir:         uploadDir,
-		BaseURL:           baseURL,
-		AppriseURL:        strings.TrimSpace(os.Getenv("APPRISE_URL")),
-		AppriseMessage:    getEnv("APPRISE_MESSAGE", "New file uploaded - {filename} ({size}), {storage}"),
-		AppriseSizeUnit:   strings.ToUpper(strings.TrimSpace(os.Getenv("APPRISE_SIZE_UNIT"))),
-		MaxRetries:        maxRetries,
-		TrustProxy:        strings.EqualFold(strings.TrimSpace(os.Getenv("TRUST_PROXY")), "true"),
-		TrustedProxyCIDRs: trustedCIDRs,
-		CookieSecure:      cookieSecure,
-		ChunkMaxBytes:     chunkMaxMB * 1024 * 1024,
+		Port:                port,
+		SiteTitle:           getEnv("DUMBDROP_TITLE", "DumbDrop"),
+		MaxFileSizeMB:       maxFileSizeMB,
+		MaxFileSizeBytes:    maxFileSizeMB * 1024 * 1024,
+		PIN:                 strings.TrimSpace(os.Getenv("DUMBDROP_PIN")),
+		AutoUpload:          strings.EqualFold(strings.TrimSpace(os.Getenv("AUTO_UPLOAD")), "true"),
+		ShowFileList:        strings.EqualFold(strings.TrimSpace(os.Getenv("SHOW_FILE_LIST")), "true"),
+		AllowedExtensions:   allowed,
+		UploadDir:           uploadDir,
+		BaseURL:             baseURL,
+		AppriseURL:          strings.TrimSpace(os.Getenv("APPRISE_URL")),
+		AppriseMessage:      getEnv("APPRISE_MESSAGE", "New file uploaded - {filename} ({size}), {storage}"),
+		AppriseSizeUnit:     strings.ToUpper(strings.TrimSpace(os.Getenv("APPRISE_SIZE_UNIT"))),
+		MaxRetries:          maxRetries,
+		TrustProxy:          strings.EqualFold(strings.TrimSpace(os.Getenv("TRUST_PROXY")), "true"),
+		TrustedProxyCIDRs:   trustedCIDRs,
+		CookieSecure:        cookieSecure,
+		ChunkMaxBytes:       chunkMaxMB * 1024 * 1024,
+		AutoCleanupEnabled:  autoCleanupEnabled,
+		AutoCleanupAfter:    autoCleanupAfter,
+		AutoCleanupAfterRaw: autoCleanupRaw,
+		AutoCleanupInterval: autoCleanupInterval,
 	}, nil
+}
+
+// ParseCleanupDuration parses human-friendly durations such as "30m", "24h",
+// "7d", "1d12h", or a plain number treated as hours (e.g. "24" -> 24h).
+func ParseCleanupDuration(raw string) (time.Duration, error) {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	if s == "" {
+		return 0, fmt.Errorf("empty duration")
+	}
+	// Plain numeric value defaults to hours
+	if h, err := strconv.ParseFloat(s, 64); err == nil {
+		if h <= 0 {
+			return 0, fmt.Errorf("duration must be positive")
+		}
+		return time.Duration(h * float64(time.Hour)), nil
+	}
+	// Support optional leading days component like "7d" or "2d12h"
+	var total time.Duration
+	if idx := strings.IndexByte(s, 'd'); idx != -1 {
+		daysPart := s[:idx]
+		days, err := strconv.ParseFloat(daysPart, 64)
+		if err != nil || days < 0 {
+			return 0, fmt.Errorf("invalid day component %q", daysPart)
+		}
+		total += time.Duration(days * 24 * float64(time.Hour))
+		s = s[idx+1:]
+		if s == "" {
+			if total <= 0 {
+				return 0, fmt.Errorf("duration must be positive")
+			}
+			return total, nil
+		}
+	}
+	rest, err := time.ParseDuration(s)
+	if err != nil {
+		return 0, err
+	}
+	total += rest
+	if total <= 0 {
+		return 0, fmt.Errorf("duration must be positive")
+	}
+	return total, nil
 }
 
 // IsExtensionAllowed checks if a filename's extension is permitted.

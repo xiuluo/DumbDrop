@@ -62,14 +62,17 @@ type batchEntry struct {
 
 // FileItem matches the JSON schema expected by DumbDrop's frontend file list.
 type FileItem struct {
-	Name          string      `json:"name"`
-	Type          string      `json:"type"`
-	Path          string      `json:"path"`
-	Size          int64       `json:"size"`
-	FormattedSize string      `json:"formattedSize"`
-	UploadDate    string      `json:"uploadDate"`
-	Extension     string      `json:"extension,omitempty"`
-	Children      []*FileItem `json:"children,omitempty"`
+	Name               string      `json:"name"`
+	Type               string      `json:"type"`
+	Path               string      `json:"path"`
+	Size               int64       `json:"size"`
+	FormattedSize      string      `json:"formattedSize"`
+	UploadDate         string      `json:"uploadDate"`
+	Extension          string      `json:"extension,omitempty"`
+	Children           []*FileItem `json:"children,omitempty"`
+	ExpiresAt          string      `json:"expiresAt,omitempty"`
+	RemainingSeconds   *int64      `json:"remainingSeconds,omitempty"`
+	FormattedRemaining string      `json:"formattedRemaining,omitempty"`
 }
 
 // FileListResponse is the response payload for GET /api/files.
@@ -78,21 +81,27 @@ type FileListResponse struct {
 	TotalFiles         int         `json:"totalFiles"`
 	TotalSize          int64       `json:"totalSize"`
 	FormattedTotalSize string      `json:"formattedTotalSize"`
+	AutoCleanupEnabled bool        `json:"autoCleanupEnabled"`
+	AutoCleanupAfter   string      `json:"autoCleanupAfter,omitempty"`
 }
 
 // FileInfoResponse is the response payload for GET /api/files/info/*.
 type FileInfoResponse struct {
-	Name          string `json:"name"`
-	Path          string `json:"path"`
-	Size          int64  `json:"size"`
-	FormattedSize string `json:"formattedSize"`
-	UploadDate    string `json:"uploadDate"`
-	Extension     string `json:"extension"`
-	IsDirectory   bool   `json:"isDirectory"`
+	Name               string `json:"name"`
+	Path               string `json:"path"`
+	Size               int64  `json:"size"`
+	FormattedSize      string `json:"formattedSize"`
+	UploadDate         string `json:"uploadDate"`
+	Extension          string `json:"extension"`
+	IsDirectory        bool   `json:"isDirectory"`
+	ExpiresAt          string `json:"expiresAt,omitempty"`
+	RemainingSeconds   *int64 `json:"remainingSeconds,omitempty"`
+	FormattedRemaining string `json:"formattedRemaining,omitempty"`
 }
 
 // Manager coordinates safe file storage using Go 1.24 os.Root, constant-memory
-// chunked uploads with atomic rename finalization, and optional webhook alerts.
+// chunked uploads with atomic rename finalization, optional TTL auto-cleanup,
+// and optional webhook alerts.
 type Manager struct {
 	cfg        *config.Config
 	root       *os.Root
@@ -210,7 +219,6 @@ func (m *Manager) WriteChunk(uploadID string, r io.Reader) (progress float64, co
 		remaining = 0
 	}
 
-	// Allow reading up to remaining+1 so we detect oversized streams cleanly.
 	limited := io.LimitReader(r, remaining+1)
 	bufPtr := bufPool.Get().(*[]byte)
 	n, copyErr := io.CopyBuffer(s.file, limited, *bufPtr)
@@ -232,7 +240,6 @@ func (m *Manager) WriteChunk(uploadID string, r io.Reader) (progress float64, co
 		return pct, false, "", nil
 	}
 
-	// Finalize: close temp file and atomically move into unique destination.
 	if err := s.file.Close(); err != nil {
 		m.abortLocked(s)
 		return 0, false, "", fmt.Errorf("close temp file: %w", err)
@@ -303,7 +310,6 @@ func (m *Manager) CleanupStale(maxAge time.Duration) {
 		s.mu.Unlock()
 	}
 
-	// Clean any orphaned .dumbdrop-tmp-*.part files left from prior crashes.
 	entries, err := os.ReadDir(m.cfg.UploadDir)
 	if err != nil {
 		return
@@ -323,6 +329,80 @@ func (m *Manager) CleanupStale(maxAge time.Duration) {
 			_ = m.root.Remove(e.Name())
 		}
 	}
+}
+
+// CleanupExpiredFiles deletes uploaded files older than AutoCleanupAfter and
+// prunes directories that become empty as a result (or empty expired dirs).
+func (m *Manager) CleanupExpiredFiles() (removedFiles int, removedDirs int) {
+	if !m.cfg.AutoCleanupEnabled || m.cfg.AutoCleanupAfter <= 0 {
+		return 0, 0
+	}
+	now := time.Now()
+	fCount, dCount, _ := m.cleanupDir("", now)
+	if fCount > 0 || dCount > 0 {
+		m.logger.Info("auto-cleanup removed expired items",
+			"removed_files", fCount,
+			"removed_dirs", dCount,
+			"ttl", m.cfg.AutoCleanupAfter.String(),
+		)
+	}
+	return fCount, dCount
+}
+
+func (m *Manager) cleanupDir(relDir string, now time.Time) (removedFiles int, removedDirs int, remaining int) {
+	target := m.cfg.UploadDir
+	if relDir != "" {
+		var err error
+		target, err = m.safeAbsPath(relDir)
+		if err != nil {
+			return 0, 0, 0
+		}
+	}
+	entries, err := os.ReadDir(target)
+	if err != nil {
+		return 0, 0, 0
+	}
+
+	for _, e := range entries {
+		name := e.Name()
+		if strings.HasPrefix(name, ".") {
+			continue
+		}
+		childRel := name
+		if relDir != "" {
+			childRel = relDir + "/" + name
+		}
+		info, err := m.root.Lstat(childRel)
+		if err != nil || info.Mode()&os.ModeSymlink != 0 {
+			remaining++
+			continue
+		}
+		if info.IsDir() {
+			subF, subD, subRem := m.cleanupDir(childRel, now)
+			removedFiles += subF
+			removedDirs += subD
+			if subRem == 0 && (subF > 0 || subD > 0 || now.Sub(info.ModTime()) >= m.cfg.AutoCleanupAfter) {
+				if err := m.root.Remove(childRel); err == nil {
+					removedDirs++
+				} else {
+					remaining++
+				}
+			} else {
+				remaining++
+			}
+		} else if info.Mode().IsRegular() {
+			if now.Sub(info.ModTime()) >= m.cfg.AutoCleanupAfter {
+				if err := m.root.Remove(childRel); err == nil {
+					removedFiles++
+				} else {
+					remaining++
+				}
+			} else {
+				remaining++
+			}
+		}
+	}
+	return removedFiles, removedDirs, remaining
 }
 
 func (m *Manager) applyBatchFolderMapping(relPath, batchID string) string {
@@ -443,7 +523,6 @@ func (m *Manager) mkdirAllRoot(relDir string) error {
 			cur = cur + "/" + p
 		}
 		if err := m.root.Mkdir(cur, 0o755); err != nil && !errors.Is(err, os.ErrExist) {
-			// Verify whether it already exists as a directory
 			if st, statErr := m.root.Stat(cur); statErr != nil || !st.IsDir() {
 				return fmt.Errorf("mkdir %s: %w", cur, err)
 			}
@@ -465,21 +544,28 @@ func (m *Manager) safeAbsPath(rel string) (string, error) {
 	return abs, nil
 }
 
-// ListFiles walks UploadDir recursively, returning the sorted file tree.
+// ListFiles walks UploadDir recursively, returning the sorted file tree and
+// optional auto-cleanup expiration metadata when enabled.
 func (m *Manager) ListFiles() (*FileListResponse, error) {
-	items, totalFiles, totalSize, err := m.walkDir("")
+	now := time.Now()
+	items, totalFiles, totalSize, err := m.walkDir("", now)
 	if err != nil {
 		return nil, err
 	}
-	return &FileListResponse{
+	resp := &FileListResponse{
 		Items:              items,
 		TotalFiles:         totalFiles,
 		TotalSize:          totalSize,
 		FormattedTotalSize: sanitize.FormatBytes(totalSize, ""),
-	}, nil
+		AutoCleanupEnabled: m.cfg.AutoCleanupEnabled,
+	}
+	if m.cfg.AutoCleanupEnabled {
+		resp.AutoCleanupAfter = formatDurationCN(m.cfg.AutoCleanupAfter)
+	}
+	return resp, nil
 }
 
-func (m *Manager) walkDir(relDir string) ([]*FileItem, int, int64, error) {
+func (m *Manager) walkDir(relDir string, now time.Time) ([]*FileItem, int, int64, error) {
 	target := m.cfg.UploadDir
 	if relDir != "" {
 		var err error
@@ -510,18 +596,17 @@ func (m *Manager) walkDir(relDir string) ([]*FileItem, int, int64, error) {
 		if err != nil {
 			continue
 		}
-		// Skip symlinks to prevent escaping UploadDir
 		if info.Mode()&os.ModeSymlink != 0 {
 			continue
 		}
 		if info.IsDir() {
-			children, subFiles, subSize, err := m.walkDir(childRel)
+			children, subFiles, subSize, err := m.walkDir(childRel, now)
 			if err != nil {
 				continue
 			}
 			totalFiles += subFiles
 			totalSize += subSize
-			items = append(items, &FileItem{
+			item := &FileItem{
 				Name:          name,
 				Type:          "directory",
 				Path:          childRel,
@@ -529,12 +614,24 @@ func (m *Manager) walkDir(relDir string) ([]*FileItem, int, int64, error) {
 				FormattedSize: sanitize.FormatBytes(subSize, ""),
 				UploadDate:    info.ModTime().UTC().Format(time.RFC3339),
 				Children:      children,
-			})
+			}
+			if m.cfg.AutoCleanupEnabled && m.cfg.AutoCleanupAfter > 0 {
+				latestExp := info.ModTime().Add(m.cfg.AutoCleanupAfter)
+				for _, ch := range children {
+					if ch.ExpiresAt != "" {
+						if t, err := time.Parse(time.RFC3339, ch.ExpiresAt); err == nil && t.After(latestExp) {
+							latestExp = t
+						}
+					}
+				}
+				m.populateExpiry(item, latestExp, now)
+			}
+			items = append(items, item)
 		} else if info.Mode().IsRegular() {
 			sz := info.Size()
 			totalFiles++
 			totalSize += sz
-			items = append(items, &FileItem{
+			item := &FileItem{
 				Name:          name,
 				Type:          "file",
 				Path:          childRel,
@@ -542,7 +639,11 @@ func (m *Manager) walkDir(relDir string) ([]*FileItem, int, int64, error) {
 				FormattedSize: sanitize.FormatBytes(sz, ""),
 				UploadDate:    info.ModTime().UTC().Format(time.RFC3339),
 				Extension:     strings.ToLower(filepath.Ext(name)),
-			})
+			}
+			if m.cfg.AutoCleanupEnabled && m.cfg.AutoCleanupAfter > 0 {
+				m.populateExpiry(item, info.ModTime().Add(m.cfg.AutoCleanupAfter), now)
+			}
+			items = append(items, item)
 		}
 	}
 
@@ -554,6 +655,49 @@ func (m *Manager) walkDir(relDir string) ([]*FileItem, int, int64, error) {
 	})
 
 	return items, totalFiles, totalSize, nil
+}
+
+func (m *Manager) populateExpiry(item *FileItem, expiresAt, now time.Time) {
+	rem := expiresAt.Sub(now)
+	sec := int64(rem.Seconds())
+	if sec < 0 {
+		sec = 0
+	}
+	item.ExpiresAt = expiresAt.UTC().Format(time.RFC3339)
+	item.RemainingSeconds = &sec
+	item.FormattedRemaining = formatRemainingCN(rem)
+}
+
+func formatRemainingCN(d time.Duration) string {
+	if d <= 0 {
+		return "即将清理"
+	}
+	if d < time.Minute {
+		return "不足 1 分钟"
+	}
+	totalMin := int64(d.Minutes())
+	days := totalMin / (60 * 24)
+	hours := (totalMin % (60 * 24)) / 60
+	mins := totalMin % 60
+	switch {
+	case days > 0 && hours > 0:
+		return fmt.Sprintf("%d 天 %d 小时", days, hours)
+	case days > 0:
+		return fmt.Sprintf("%d 天", days)
+	case hours > 0 && mins > 0:
+		return fmt.Sprintf("%d 小时 %d 分钟", hours, mins)
+	case hours > 0:
+		return fmt.Sprintf("%d 小时", hours)
+	default:
+		return fmt.Sprintf("%d 分钟", mins)
+	}
+}
+
+func formatDurationCN(d time.Duration) string {
+	if d < time.Minute {
+		return fmt.Sprintf("%d 秒", int64(d.Seconds()))
+	}
+	return formatRemainingCN(d)
 }
 
 // StatFile returns metadata for a single file or directory inside UploadDir.
@@ -572,7 +716,7 @@ func (m *Manager) StatFile(rawRel string) (*FileInfoResponse, error) {
 	if info.Mode()&os.ModeSymlink != 0 {
 		return nil, sanitize.ErrInvalidPath
 	}
-	return &FileInfoResponse{
+	resp := &FileInfoResponse{
 		Name:          path.Base(rel),
 		Path:          rel,
 		Size:          info.Size(),
@@ -580,7 +724,20 @@ func (m *Manager) StatFile(rawRel string) (*FileInfoResponse, error) {
 		UploadDate:    info.ModTime().UTC().Format(time.RFC3339),
 		Extension:     strings.ToLower(filepath.Ext(rel)),
 		IsDirectory:   info.IsDir(),
-	}, nil
+	}
+	if m.cfg.AutoCleanupEnabled && m.cfg.AutoCleanupAfter > 0 {
+		now := time.Now()
+		exp := info.ModTime().Add(m.cfg.AutoCleanupAfter)
+		rem := exp.Sub(now)
+		sec := int64(rem.Seconds())
+		if sec < 0 {
+			sec = 0
+		}
+		resp.ExpiresAt = exp.UTC().Format(time.RFC3339)
+		resp.RemainingSeconds = &sec
+		resp.FormattedRemaining = formatRemainingCN(rem)
+	}
+	return resp, nil
 }
 
 // OpenDownload safely opens a regular file inside os.Root for zero-copy streaming.

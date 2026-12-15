@@ -1260,17 +1260,52 @@
                 this.uploadedFilesContent.innerHTML = `<div class="error-message">${escapeHtml(message)}</div>`;
             }
             
+            formatRemainingClient(expiresAtIso) {
+                const diffMs = new Date(expiresAtIso).getTime() - Date.now();
+                if (isNaN(diffMs) || diffMs <= 0) return { text: '即将清理', urgent: true };
+                const totalMin = Math.floor(diffMs / 60000);
+                const urgent = diffMs < 3600000;
+                if (totalMin < 1) return { text: '不足 1 分钟', urgent: true };
+                const days = Math.floor(totalMin / 1440);
+                const hours = Math.floor((totalMin % 1440) / 60);
+                const mins = totalMin % 60;
+                if (days > 0 && hours > 0) return { text: `${days} 天 ${hours} 小时`, urgent };
+                if (days > 0) return { text: `${days} 天`, urgent };
+                if (hours > 0 && mins > 0) return { text: `${hours} 小时 ${mins} 分钟`, urgent };
+                if (hours > 0) return { text: `${hours} 小时`, urgent };
+                return { text: `${mins} 分钟`, urgent };
+            }
+
+            startCountdownTimer() {
+                if (this.countdownTimer) return;
+                this.countdownTimer = setInterval(() => {
+                    document.querySelectorAll('.cleanup-badge[data-expires-at]').forEach(el => {
+                        const res = this.formatRemainingClient(el.dataset.expiresAt);
+                        el.textContent = `⏳ 剩余 ${res.text}`;
+                        el.classList.toggle('cleanup-badge-urgent', res.urgent);
+                    });
+                }, 30000);
+            }
+
             displayFiles(data) {
+                this.autoCleanupEnabled = !!data.autoCleanupEnabled;
                 this.totalFilesSpan.textContent = `${data.totalFiles} 个文件`;
                 this.totalSizeSpan.textContent = data.formattedTotalSize || formatFileSize(data.totalSize);
                 
                 if (data.items.length === 0) {
                     this.uploadedFilesContent.innerHTML = '<div class="empty-message">暂无已上传文件</div>';
-                    return;
+                } else {
+                    this.uploadedFilesContent.innerHTML = '';
+                    this.renderItems(data.items, this.uploadedFilesContent);
                 }
-                
-                this.uploadedFilesContent.innerHTML = '';
-                this.renderItems(data.items, this.uploadedFilesContent);
+
+                if (data.autoCleanupEnabled && data.autoCleanupAfter) {
+                    const footer = document.createElement('div');
+                    footer.className = 'cleanup-policy-footer';
+                    footer.textContent = `⏳ 已开启自动清理：文件将在上传后 ${data.autoCleanupAfter} 自动删除`;
+                    this.uploadedFilesContent.appendChild(footer);
+                    this.startCountdownTimer();
+                }
             }
             
             renderItems(items, container, level = 0) {
@@ -1308,6 +1343,16 @@
                 const detailsDiv = document.createElement('div');
                 detailsDiv.className = 'uploaded-file-details';
                 detailsDiv.textContent = details;
+
+                if (this.autoCleanupEnabled && item.expiresAt) {
+                    const badge = document.createElement('span');
+                    const rem = this.formatRemainingClient(item.expiresAt);
+                    badge.className = 'cleanup-badge' + (rem.urgent ? ' cleanup-badge-urgent' : '');
+                    badge.dataset.expiresAt = item.expiresAt;
+                    badge.title = `预计清理时间：${new Date(item.expiresAt).toLocaleString()}`;
+                    badge.textContent = `⏳ 剩余 ${item.formattedRemaining || rem.text}`;
+                    detailsDiv.appendChild(badge);
+                }
                 
                 infoDiv.appendChild(nameDiv);
                 infoDiv.appendChild(detailsDiv);
