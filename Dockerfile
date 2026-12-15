@@ -1,64 +1,30 @@
-# Base stage for shared configurations
-FROM node:22-alpine as base
+# syntax=docker/dockerfile:1
 
-# Install python and create virtual environment with minimal dependencies
-RUN apk add --no-cache python3 py3-pip && \
-    python3 -m venv /opt/venv && \
-    rm -rf /var/cache/apk/*
+FROM golang:1.24-alpine AS builder
+WORKDIR /src
 
-# Activate virtual environment and install apprise
-RUN . /opt/venv/bin/activate && \
-    pip install --no-cache-dir apprise && \
-    find /opt/venv -type d -name "__pycache__" -exec rm -r {} +
+COPY go.mod ./
+COPY cmd ./cmd
+COPY internal ./internal
+COPY web ./web
 
-# Add virtual environment to PATH
-ENV PATH="/opt/venv/bin:$PATH"
+ARG TARGETOS=linux
+ARG TARGETARCH=amd64
 
-WORKDIR /usr/src/app
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
+    go build -trimpath -ldflags="-s -w" -o /out/dumbdrop ./cmd/dumbdrop
 
-# Dependencies stage
-FROM base as deps
+FROM gcr.io/distroless/static-debian12:latest
+WORKDIR /app
 
-COPY package*.json ./
-RUN npm ci --only=production && \
-    # Remove npm cache
-    npm cache clean --force
+COPY --from=builder /out/dumbdrop /dumbdrop
 
-# Development stage
-FROM deps as development
-ENV NODE_ENV=development
+ENV PORT=3000 \
+    UPLOAD_DIR=/app/uploads
 
-# Install dev dependencies
-RUN npm install && \
-    npm cache clean --force
-
-# Create upload directory
-RUN mkdir -p uploads
-
-# Copy source with specific paths to avoid unnecessary files
-COPY src/ ./src/
-COPY public/ ./public/
-COPY __tests__/ ./__tests__/
-COPY dev/ ./dev/
-COPY .eslintrc.json .eslintignore ./
-
-# Expose port
 EXPOSE 3000
 
-CMD ["npm", "run", "dev"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
+    CMD ["/dumbdrop", "--healthcheck"]
 
-# Production stage
-FROM deps as production
-ENV NODE_ENV=production
-
-# Create upload directory
-RUN mkdir -p uploads
-
-# Copy only necessary source files
-COPY src/ ./src/
-COPY public/ ./public/
-
-# Expose port
-EXPOSE 3000
-
-CMD ["npm", "start"]
+ENTRYPOINT ["/dumbdrop"]

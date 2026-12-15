@@ -1,12 +1,15 @@
 # DumbDrop
 
-一个极简、现代的文件上传工具，支持拖拽上传文件与文件夹，基于 Node.js 与原生 JavaScript 构建。
+一个极简、现代的文件上传工具，支持拖拽上传文件与文件夹，基于 **纯 Go 标准库（零第三方依赖）** 单二进制与原生 JavaScript 构建。
 
 ![DumbDrop](https://github.com/user-attachments/assets/1b909d26-9ead-4dc7-85bc-8bfda0d366c1)
 
 开箱即用，无需繁琐配置（可选开启 PIN 密码保护），把文件拖进去即可直接落盘到指定目录。
 
-> 本仓库为 `DumbWareio/DumbDrop` 的中文优化分支，已修复中文/Unicode 文件名上传被截断的问题、完成界面与文档中文化，并配置 GitHub Actions 自动构建发布至 GHCR（`ghcr.io/xiuluo/dumbdrop`）。
+> 本仓库为 `DumbWareio/DumbDrop` 的纯 Go 深度重构与中文优化分支：
+> - 完整修复中文/Unicode 文件名上传被截断的问题，下载使用 RFC 5987 编码保持中文文件名
+> - 使用纯 Go 1.24+ 标准库重写服务端（零外部依赖、`os.Root` 内核级防路径穿越、`sync.Pool` 恒定内存流式分片写入、`http.ServeContent` 零拷贝与 Range 断点续传）
+> - 静态资源与中文界面通过 `embed.FS` 内嵌至单一静态二进制，基于 `distroless/static-debian12` 构建多架构 GHCR 镜像（约 10 MB），内置 `--healthcheck` 与 `/health` 探针
 
 ## 目录
 
@@ -23,7 +26,6 @@
 ### 方式一：Docker 一键运行
 
 ```bash
-# 一条命令拉取并启动
 docker run -p 3000:3000 -v ./uploads:/app/uploads ghcr.io/xiuluo/dumbdrop:latest
 ```
 
@@ -58,8 +60,14 @@ services:
       AUTO_UPLOAD: false
       # 是否展示已上传文件列表（支持下载、重命名、删除）
       SHOW_FILE_LIST: true
-      # 应用访问地址（子路径部署需保留末尾斜杠）
+      # 应用访问地址
       BASE_URL: http://localhost:3000
+    healthcheck:
+      test: ["CMD", "/dumbdrop", "--healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
 ```
 
 启动服务：
@@ -68,30 +76,26 @@ services:
 docker compose up -d
 ```
 
-1. 访问 `http://localhost:3000`
-2. 上传文件后将直接保存在 `./uploads`
+### 方式三：本地源码运行
 
-> **提示**：容器内建议显式设置 `UPLOAD_DIR=/app/uploads`，并将宿主机目录挂载到 `/app/uploads` 实现持久化存储。
+需要 Go 1.24+：
 
-### 方式三：本地开发运行
-
-本地开发环境搭建与调试说明请参阅：[本地开发指南](LOCAL_DEVELOPMENT.md)。
+```bash
+go test -race ./...
+UPLOAD_DIR=./uploads SHOW_FILE_LIST=true go run ./cmd/dumbdrop
+```
 
 ## 功能特性
 
-- 🚀 支持拖拽上传文件与文件夹
-- 📁 支持多文件批量选择与分片断点重试上传
-- 🀄 完整保留中文及其他 Unicode 文件名与目录名
-- 🎨 简洁响应式界面，内置浅色/深色主题切换
+- 🚀 支持拖拽上传文件与文件夹，分片写入恒定内存占用，支持大文件原子落盘
+- 🀄 完整保留中文及其他 Unicode 文件名与目录名（上传、列表、重命名、RFC 5987 下载）
+- ⚡ 纯 Go 标准库单二进制（约 7.4 MB），Distroless 镜像约 10 MB，冷启动毫秒级、常驻内存极低
+- 🎨 简洁响应式中文界面，内置浅色/深色主题切换与 PWA 支持
 - 📦 提供多架构 Docker 镜像（`linux/amd64`、`linux/arm64`）
-- 📂 文件夹上传自动保持原有目录结构
-- 🔒 可选 PIN 密码访问保护
-- 📱 适配移动端浏览器
-- 🔔 支持通过 Apprise 发送上传通知
-- ⚡ 前端零框架依赖，轻量快速
-- 🛡️ 内置路径穿越校验、限流与防伪造 IP 保护
-- 💾 可配置单文件大小上限与允许的扩展名白名单
-- 📋 可选开启已上传文件管理（查看、下载、重命名、删除）
+- 🛡️ 基于 Go 1.24 `os.Root` 防止符号链接与路径穿越，HMAC Cookie 认证 + 常量时间 PIN 校验 + 限流防爆破
+- 📥 支持 `http.ServeContent` Range 断点续传与零拷贝 `sendfile` 下载
+- 🔔 支持通过 `APPRISE_URL` 异步发送上传 Webhook 通知
+- 📋 可选开启已上传文件管理（目录树查看、下载、重命名、删除）
 
 ## 配置说明
 
@@ -104,131 +108,36 @@ docker compose up -d
 | `MAX_FILE_SIZE` | 单文件最大体积（MB） | `1024` | 否 |
 | `DUMBDROP_PIN` | PIN 码保护（4-10 位数字） | 无 | 否 |
 | `DUMBDROP_TITLE` | 页面顶部显示的标题 | `DumbDrop` | 否 |
-| `APPRISE_URL` | Apprise 通知推送地址 | 无 | 否 |
-| `APPRISE_MESSAGE` | 通知消息模板 | `New file uploaded {filename} ({size}), Storage used {storage}` | 否 |
-| `APPRISE_SIZE_UNIT` | 通知体积单位（`B`/`KB`/`MB`/`GB`/`TB`/`Auto`） | `Auto` | 否 |
+| `APPRISE_URL` | Apprise / Webhook 通知推送地址 | 无 | 否 |
+| `APPRISE_MESSAGE` | 通知消息模板 | `New file uploaded - {filename} ({size}), {storage}` | 否 |
+| `APPRISE_SIZE_UNIT` | 通知体积单位（`B`/`KB`/`MB`/`GB`/`TB`） | 自动 | 否 |
 | `AUTO_UPLOAD` | 选择或拖入文件后自动开始上传 | `false` | 否 |
 | `SHOW_FILE_LIST` | 显示已上传文件列表（含下载/重命名/删除） | `false` | 否 |
 | `ALLOWED_EXTENSIONS` | 允许上传的扩展名列表（英文逗号分隔） | 无（不限制） | 否 |
-| `ALLOWED_IFRAME_ORIGINS`（已废弃，请改用 `ALLOWED_ORIGINS`） | 允许通过 iframe 嵌入的来源列表 | 无 | 否 |
-| `ALLOWED_ORIGINS` | CORS 允许的来源（逗号分隔，会自动包含 `BASE_URL`） | `*` | 否 |
-| `UPLOAD_DIR` | 上传存储目录（Docker/生产环境推荐 `/app/uploads`） | 无（回退至 `LOCAL_UPLOAD_DIR`） | 否 |
-| `LOCAL_UPLOAD_DIR` | 本地开发上传目录 | `./local_uploads` | 否 |
+| `UPLOAD_DIR` | 上传存储目录（容器推荐 `/app/uploads`） | `./uploads` | 否 |
 | `TRUST_PROXY` | 是否信任反向代理头（`X-Forwarded-For`） | `false` | 否 |
-| `TRUSTED_PROXY_IPS` | 受信任的反代 IP 列表（逗号分隔，需开启 `TRUST_PROXY=true`） | 无 | 否 |
-
-- **UPLOAD_DIR**：生产/容器环境优先使用 `UPLOAD_DIR`；未设置时回退到 `LOCAL_UPLOAD_DIR`（默认 `./local_uploads`）。
-- **BASE_URL**：若部署在子路径下（如 `https://example.com/drop/`），请务必保留末尾斜杠 `/`；根目录部署则填写 `https://example.com/`。
-
-完整模板可参考 `.env.example`。
-
-<details>
-<summary>反向代理配置（TRUST_PROXY）</summary>
-
-### 安全提示
-
-默认情况下，DumbDrop **不会**信任 `X-Forwarded-For` 等代理请求头，以防止攻击者伪造 IP 绕过限流和 PIN 暴力破解防护。
-
-### 何时开启
-
-仅当你将 DumbDrop 部署在受信任的反向代理（如 Nginx、Caddy、Traefik、Cloudflare 等）之后时才开启：
-
-```env
-TRUST_PROXY=true
-TRUSTED_PROXY_IPS=172.17.0.1,127.0.0.1
-```
-
-常见代理 IP：
-- Docker 默认网桥：`172.17.0.1`
-- 同机 Nginx/Apache：`127.0.0.1` 或 `::1`
-- 外部反代服务器：填写实际代理 IP
-
-</details>
-
-<details>
-<summary>跨域配置（ALLOWED_ORIGINS）</summary>
-
-默认值为 `*`。如需限制仅允许指定域名访问，可按逗号分隔配置：
-
-```env
-ALLOWED_ORIGINS=https://portal.example.com,http://192.168.1.10:3000
-```
-
-配置后会自动把 `BASE_URL` 加入白名单。
-
-</details>
-
-<details>
-<summary>文件扩展名过滤（ALLOWED_EXTENSIONS）</summary>
-
-如需限制允许上传的文件类型，可设置：
-
-```env
-ALLOWED_EXTENSIONS=.jpg,.jpeg,.png,.pdf,.doc,.docx,.txt,.md
-```
-
-不设置则默认允许所有扩展名。
-
-</details>
-
-<details>
-<summary>已上传文件管理（SHOW_FILE_LIST）</summary>
-
-设置 `SHOW_FILE_LIST=true` 后，页面下方将展示已上传文件列表，支持：
-- **目录树展示**：完整展示文件与嵌套文件夹结构
-- **下载**：支持单文件直链下载（兼容中文文件名）
-- **重命名**：支持在线修改文件与文件夹名称
-- **删除**：支持删除单文件或递归删除整个文件夹
-- **容量统计与刷新**：显示文件总数、占用空间，上传完成后自动刷新
-
-若已启用 PIN 保护，文件管理接口同样需要通过 PIN 认证。
-
-</details>
-
-<details>
-<summary>通知推送配置（Apprise）</summary>
-
-支持集成 [Apprise](https://github.com/caronc/apprise?tab=readme-ov-file#supported-notifications) 推送上传通知，消息模板支持以下占位符：
-- `{filename}`：上传的文件名
-- `{size}`：文件大小（按 `APPRISE_SIZE_UNIT` 格式化）
-- `{storage}`：上传目录总占用空间
-
-示例：
-
-```env
-APPRISE_MESSAGE=已上传新文件 {filename} ({size})，当前已用空间 {storage}
-```
-
-未设置 `APPRISE_URL` 时自动关闭通知功能。
-
-</details>
+| `TRUSTED_PROXY_IPS` | 受信任的反代 IP/CIDR 列表（逗号分隔） | 无 | 否 |
+| `COOKIE_SECURE` | 强制设置 Cookie `Secure` 标志 | 跟随 `BASE_URL` 是否 HTTPS | 否 |
+| `MAX_RETRIES` | 前端分片上传失败最大重试次数 | `3` | 否 |
 
 ## 安全机制
 
-- 支持 4–10 位可变长度 PIN 码，服务端常量时间比对，客户端不持久化存储 PIN
-- 文件名安全清洗：保留中文与 Unicode 字符，过滤路径穿越符、控制字符、危险符号与 Windows 保留名，并控制 UTF-8 字节长度
-- 基于 IP 的请求限流与防 IP 伪造机制
-- 支持扩展名白名单与反向代理信任列表
-
-### 安全建议
-
-1. 公网部署时建议开启 `DUMBDROP_PIN` 保护
-2. 仅在受信任的反向代理后开启 `TRUST_PROXY`
-3. 生产环境通过反向代理启用 HTTPS
-4. 按需配置 `ALLOWED_EXTENSIONS` 限制上传类型
+- **内核级目录隔离**：所有文件读写通过 Go 1.24 `os.Root` 执行，从底层免疫符号链接逃逸与路径穿越
+- **PIN 认证与防爆破**：SHA-256 常量时间比对，客户端 Cookie 仅保存 HMAC 会话令牌而不存明文 PIN；单 IP 连续失败 5 次自动锁定 15 分钟
+- **安全文件名清洗**：保留中文及 Unicode 字符，过滤控制字符、非法符号与 Windows 保留名，按 UTF-8 字节边界安全截断
+- **原子落盘与孤儿清理**：分片写入 `.dumbdrop-tmp-*.part` 临时文件，完成后原子重命名；后台定时清理超时未完成的残余分片
 
 ## 技术栈
 
-- **后端**：Node.js（>= 20.0.0）+ Express
-- **前端**：原生 JavaScript（ES6+）
-- **容器**：Docker 多阶段构建 + GitHub Actions 自动发布至 GHCR
-- **通知**：Apprise
+- **后端**：Go 1.24+ 纯标准库（零第三方依赖，`net/http`、`os.Root`、`embed.FS`、`log/slog`）
+- **前端**：原生 JavaScript（ES6+）+ 内嵌轻量 Toastify
+- **容器**：多阶段静态编译 + `gcr.io/distroless/static-debian12` + GitHub Actions 自动测试并发布至 GHCR
 
 ## 参与贡献
 
 1. Fork 本仓库
 2. 创建功能分支（`git checkout -b feature/your-feature`）
-3. 提交代码修改
+3. 运行 `go test -race ./...` 验证通过后提交代码
 4. 推送分支并提交 Pull Request
 
 ## 许可证
