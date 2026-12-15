@@ -60,6 +60,10 @@ services:
       AUTO_UPLOAD: false
       # 是否展示已上传文件列表（支持下载、重命名、删除）
       SHOW_FILE_LIST: true
+      # 是否开启过期文件自动清理（默认 false 不开启；开启后文件列表将显示剩余时间）
+      AUTO_CLEANUP_ENABLED: false
+      # 自动清理保留时长（仅 AUTO_CLEANUP_ENABLED=true 时生效，支持 30m、24h、7d 等）
+      AUTO_CLEANUP_AFTER: 24h
       # 应用访问地址
       BASE_URL: http://localhost:3000
     healthcheck:
