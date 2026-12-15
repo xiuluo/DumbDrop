@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="light">
+<html lang="zh-CN" data-theme="light">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{SITE_TITLE}} - Simple File Upload</title>
+    <title>{{SITE_TITLE}} - 极简文件快传</title>
     <link rel="stylesheet" href="styles.css">
     <link rel="stylesheet" href="toastify/toastify.css">
     <script src="toastify/toastify.js"></script>
@@ -12,7 +12,7 @@
 </head>
 <body>
     <div class="container">
-        <button class="theme-toggle" onclick="toggleTheme()" aria-label="Toggle dark mode">
+        <button class="theme-toggle" onclick="toggleTheme()" aria-label="切换深色模式">
             <svg xmlns="http://www.w3.org/2000/svg" class="theme-toggle-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <!-- Moon icon (shown in light mode) -->
                 <path class="moon" d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
@@ -36,31 +36,31 @@
                     <polyline points="17 8 12 3 7 8"/>
                     <line x1="12" y1="3" x2="12" y2="15"/>
                 </svg>
-                <p>Drag and drop files or folders here<br>or</p>
+                <p>拖拽文件或文件夹到此处<br>或</p>
                 <input type="file" id="fileInput" multiple hidden>
                 <input type="file" id="folderInput" webkitdirectory directory multiple hidden>
                 <div class="button-group">
-                    <button onclick="document.getElementById('fileInput').click()">Browse Files</button>
-                    <button onclick="document.getElementById('folderInput').click()">Browse Folders</button>
+                    <button onclick="document.getElementById('fileInput').click()">选择文件</button>
+                    <button onclick="document.getElementById('folderInput').click()">选择文件夹</button>
                 </div>
             </div>
         </div>
         <div id="uploadProgress"></div>
         <div id="fileList" class="file-list"></div>
-        <button id="uploadButton" class="upload-button" style="display: none;">Upload Files</button>
+        <button id="uploadButton" class="upload-button" style="display: none;">开始上传</button>
         
         <!-- File listing section (controlled by SHOW_FILE_LIST environment variable) -->
         <div id="uploadedFilesList" class="uploaded-files-section" style="display: none;">
             <div class="uploaded-files-header">
-                <h2>Uploaded Files</h2>
+                <h2>已上传文件</h2>
                 <div class="uploaded-files-stats">
-                    <span id="totalFiles">0 files</span> • 
+                    <span id="totalFiles">0 个文件</span> • 
                     <span id="totalSize">0 B</span>
-                    <button id="refreshFilesBtn" class="refresh-btn">🔄 Refresh</button>
+                    <button id="refreshFilesBtn" class="refresh-btn">🔄 刷新</button>
                 </div>
             </div>
             <div id="uploadedFilesContent" class="uploaded-files-content">
-                <div class="loading-message">Loading files...</div>
+                <div class="loading-message">正在加载文件...</div>
             </div>
         </div>
     </div>
@@ -68,11 +68,11 @@
     <!-- Rename Modal -->
     <div id="renameModal" class="rename-modal">
         <div class="rename-modal-content">
-            <h3>Rename Item</h3>
-            <input type="text" id="renameInput" class="rename-input" placeholder="Enter new name...">
+            <h3>重命名</h3>
+            <input type="text" id="renameInput" class="rename-input" placeholder="请输入新名称...">
             <div class="rename-actions">
-                <button class="modal-btn modal-btn-cancel" onclick="fileListManager.cancelRename()">Cancel</button>
-                <button class="modal-btn modal-btn-confirm" onclick="fileListManager.confirmRename()">Rename</button>
+                <button class="modal-btn modal-btn-cancel" onclick="fileListManager.cancelRename()">取消</button>
+                <button class="modal-btn modal-btn-confirm" onclick="fileListManager.confirmRename()">确认重命名</button>
             </div>
         </div>
     </div>
@@ -110,9 +110,9 @@
 
         // Utility function to format file sizes
         function formatFileSize(bytes) {
-            if (bytes === 0) return '0 Bytes';
+            if (bytes === 0) return '0 B';
             const k = 1024;
-            const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+            const sizes = ['B', 'KB', 'MB', 'GB'];
             const i = Math.floor(Math.log(bytes) / Math.log(k));
             return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
         }
@@ -158,7 +158,7 @@
                 } catch (error) {
                     console.error('Upload failed:', error);
                     if (this.progressElement) {
-                        this.progressElement.infoSpan.textContent = `Error: ${error.message}`;
+                        this.progressElement.infoSpan.textContent = `错误：${error.message}`;
                         this.progressElement.infoSpan.style.color = 'var(--danger-color)';
                     }
                     return false;
@@ -196,7 +196,7 @@
 
                 if (!response.ok) {
                     const error = await response.json();
-                    throw new Error(error.details || error.error || 'Upload initialization failed');
+                    throw new Error(error.details || error.error || '上传初始化失败');
                 }
 
                 const data = await response.json();
@@ -241,7 +241,7 @@
                     try {
                         if (attempt > 0) {
                             console.warn(`Retrying chunk (start: ${chunkStartPosition}) upload for ${this.file.webkitRelativePath || this.file.name} (Attempt ${attempt}/${this.maxRetries})...`);
-                            this.updateProgressElementInfo(`Retrying attempt ${attempt}...`, 'var(--warning-color)');
+                            this.updateProgressElementInfo(`正在进行第 ${attempt} 次重试...`, 'var(--warning-color)');
                         }
 
                         // Use AbortController for potential timeout or cancellation during fetch
@@ -271,7 +271,7 @@
                             // this.position is updated by readChunk(), so progress reflects total uploaded
                             this.updateProgress(data.progress);
                             // Success! Exit the retry loop.
-                            this.updateProgressElementInfo('uploading...'); // Reset info message
+                            this.updateProgressElementInfo('上传中...'); // Reset info message
                             return;
                         } else {
                             // Server responded with an error status (4xx, 5xx)
@@ -290,17 +290,17 @@
 
                             lastError = new Error(`Failed to upload chunk: ${response.status} ${response.statusText}. Server response: ${errorText}`);
                             console.error(`Chunk upload attempt ${attempt} failed: ${lastError.message}`);
-                            this.updateProgressElementInfo(`Attempt ${attempt} failed: ${response.statusText}`, 'var(--danger-color)');
+                            this.updateProgressElementInfo(`第 ${attempt} 次尝试失败：${response.statusText}`, 'var(--danger-color)');
                         }
                     } catch (error) {
                         // Network error, fetch failed completely, or timeout
                         lastError = error;
                         if (error.name === 'AbortError') {
                              console.error(`Chunk upload attempt ${attempt} timed out after 30 seconds.`);
-                             this.updateProgressElementInfo(`Attempt ${attempt} timed out`, 'var(--danger-color)');
+                             this.updateProgressElementInfo(`第 ${attempt} 次尝试超时`, 'var(--danger-color)');
                         } else {
                             console.error(`Chunk upload attempt ${attempt} failed with network error: ${error.message}`);
-                             this.updateProgressElementInfo(`Attempt ${attempt} network error`, 'var(--danger-color)');
+                             this.updateProgressElementInfo(`第 ${attempt} 次尝试网络错误`, 'var(--danger-color)');
                         }
                     }
 
@@ -318,7 +318,7 @@
                 // Failing the whole upload is often safer.
                 // this.position = chunkStartPosition; // Re-enable if server can handle duplicate chunks safely
                 console.error(`Chunk upload failed permanently after ${this.maxRetries} retries for ${this.file.webkitRelativePath || this.file.name}, chunk starting at ${chunkStartPosition}.`);
-                this.updateProgressElementInfo(`Upload failed after ${this.maxRetries} retries`, 'var(--danger-color)');
+                this.updateProgressElementInfo(`重试 ${this.maxRetries} 次后上传失败`, 'var(--danger-color)');
                 throw lastError || new Error(`Chunk upload failed after ${this.maxRetries} retries.`);
             }
 
@@ -388,13 +388,13 @@
                     }
                     
                     // Update progress info
-                    const statusText = percent < 100 ? 'uploading...' : 'complete';
+                    const statusText = percent < 100 ? '上传中...' : '已完成';
                     // Use the helper for info updates, only update if not showing a retry message
-                    if (!this.progressElement.infoSpan.textContent.startsWith('Retry') && !this.progressElement.infoSpan.textContent.startsWith('Attempt')) {
+                    if (!this.progressElement.infoSpan.textContent.startsWith('正在进行') && !this.progressElement.infoSpan.textContent.startsWith('第')) {
                        this.updateProgressElementInfo(`${rateText} · ${statusText}`);
                     }
                      this.progressElement.detailsSpan.textContent = 
-                        `${formatFileSize(this.position)} of ${formatFileSize(this.file.size)} (${percent.toFixed(1)}%)`;
+                        `${formatFileSize(this.position)} / ${formatFileSize(this.file.size)} (${percent.toFixed(1)}%)`;
                     
                     // Update tracking variables
                     this.lastUploadedBytes = this.position;
@@ -653,7 +653,7 @@
                 // Show loading state
                 const loadingItem = document.createElement('div');
                 loadingItem.className = 'file-item loading';
-                loadingItem.textContent = 'Processing dropped items...';
+                loadingItem.textContent = '正在处理拖入的文件...';
                 fileList.appendChild(loadingItem);
 
                 getAllFileEntries(items).then(newFiles => {
@@ -670,7 +670,7 @@
                     if (AUTO_UPLOAD) startUploads();
                 }).catch(error => {
                     console.error('Error processing dropped items:', error);
-                    loadingItem.textContent = `Error: ${error.message}`;
+                    loadingItem.textContent = `错误：${error.message}`;
                     loadingItem.style.color = 'var(--danger-color)';
                     setTimeout(() => loadingItem.remove(), 3000);
                 });
@@ -702,7 +702,7 @@
             // Check for webkitRelativePath support
             const missingRelPath = files.some(f => !('webkitRelativePath' in f) || !f.webkitRelativePath);
             if (missingRelPath) {
-                alert('Your browser does not support folder uploads with structure. Please use a modern browser like Chrome or Edge.');
+                alert('当前浏览器不支持保持目录结构的文件夹上传，请使用 Chrome 或 Edge 等现代浏览器。');
                 files = [];
                 updateFileList();
                 input.value = '';
@@ -850,7 +850,7 @@
                     return relativePath.split('/').length === 1;
                 }).length;
                 
-                folderItem.textContent = `📁 ${escapeHtml(folder.name)}/ (${formatFileSize(folder.size)} - ${totalFiles} files)`;
+                folderItem.textContent = `📁 ${escapeHtml(folder.name)}/ (${formatFileSize(folder.size)} · ${totalFiles} 个文件)`;
                 
                 // Add files in folder
                 const filesList = document.createElement('div');
@@ -1021,7 +1021,7 @@
             min-width: 60px;
         }
         .download-btn {
-            background: var(--success-color);
+            background: var(--success-color, #2ecc71);
             color: white;
         }
         .download-btn:hover {
@@ -1158,7 +1158,7 @@
                 const total = results.length;
                 
                 Toastify({
-                    text: `Uploaded ${successful} of ${total} files`,
+                    text: `已上传 ${successful} / ${total} 个文件`,
                     duration: 3000,
                     gravity: "bottom",
                     position: "right",
@@ -1180,7 +1180,7 @@
             } catch (error) {
                 console.error('Upload failed:', error);
                 Toastify({
-                    text: `Upload failed: ${error.message}`,
+                    text: `上传失败：${error.message}`,
                     duration: 3000,
                     gravity: "bottom",
                     position: "right",
@@ -1248,12 +1248,12 @@
                     this.displayFiles(data);
                 } catch (error) {
                     console.error('Failed to load files:', error);
-                    this.showError('Failed to load files: ' + error.message);
+                    this.showError('加载文件列表失败：' + error.message);
                 }
             }
             
             showLoading() {
-                this.uploadedFilesContent.innerHTML = '<div class="loading-message">Loading files...</div>';
+                this.uploadedFilesContent.innerHTML = '<div class="loading-message">正在加载文件...</div>';
             }
             
             showError(message) {
@@ -1261,11 +1261,11 @@
             }
             
             displayFiles(data) {
-                this.totalFilesSpan.textContent = `${data.totalFiles} file${data.totalFiles !== 1 ? 's' : ''}`;
+                this.totalFilesSpan.textContent = `${data.totalFiles} 个文件`;
                 this.totalSizeSpan.textContent = data.formattedTotalSize || formatFileSize(data.totalSize);
                 
                 if (data.items.length === 0) {
-                    this.uploadedFilesContent.innerHTML = '<div class="empty-message">No files uploaded yet</div>';
+                    this.uploadedFilesContent.innerHTML = '<div class="empty-message">暂无已上传文件</div>';
                     return;
                 }
                 
@@ -1294,7 +1294,7 @@
                 const icon = item.type === 'directory' ? '📁' : '📄';
                 const name = item.name;
                 const details = item.type === 'directory' 
-                    ? `${item.formattedSize} • ${this.countFilesInDirectory(item)} files`
+                    ? `${item.formattedSize} • ${this.countFilesInDirectory(item)} 个文件`
                     : `${item.formattedSize} • ${new Date(item.uploadDate).toLocaleDateString()}`;
                 
                 // Create info section
@@ -1320,7 +1320,7 @@
                 if (item.type === 'file') {
                     const downloadBtn = document.createElement('button');
                     downloadBtn.className = 'action-btn download-btn';
-                    downloadBtn.textContent = 'Download';
+                    downloadBtn.textContent = '下载';
                     downloadBtn.dataset.path = item.path;
                     downloadBtn.addEventListener('click', (e) => {
                         e.stopPropagation();
@@ -1332,7 +1332,7 @@
                 // Rename button
                 const renameBtn = document.createElement('button');
                 renameBtn.className = 'action-btn rename-btn';
-                renameBtn.textContent = 'Rename';
+                renameBtn.textContent = '重命名';
                 renameBtn.dataset.path = item.path;
                 renameBtn.dataset.type = item.type;
                 renameBtn.dataset.name = item.name;
@@ -1345,7 +1345,7 @@
                 // Delete button
                 const deleteBtn = document.createElement('button');
                 deleteBtn.className = 'action-btn delete-btn';
-                deleteBtn.textContent = 'Delete';
+                deleteBtn.textContent = '删除';
                 deleteBtn.dataset.path = item.path;
                 deleteBtn.dataset.type = item.type;
                 deleteBtn.addEventListener('click', (e) => {
@@ -1377,7 +1377,7 @@
                 } catch (error) {
                     console.error('Download failed:', error);
                     Toastify({
-                        text: `Download failed: ${error.message}`,
+                        text: `下载失败：${error.message}`,
                         duration: 3000,
                         gravity: "bottom",
                         position: "right",
@@ -1389,8 +1389,8 @@
             async deleteItem(itemPath, itemType) {
                 const itemName = itemPath.split('/').pop();
                 const confirmMessage = itemType === 'directory' 
-                    ? `Are you sure you want to delete the folder "${itemName}" and all its contents?`
-                    : `Are you sure you want to delete the file "${itemName}"?`;
+                    ? `确定要删除文件夹「${itemName}」及其全部内容吗？`
+                    : `确定要删除文件「${itemName}」吗？`;
                 
                 if (!confirm(confirmMessage)) {
                     return;
@@ -1405,11 +1405,11 @@
                     
                     if (!response.ok) {
                         const error = await response.json();
-                        throw new Error(error.error || 'Delete failed');
+                        throw new Error(error.error || '删除失败');
                     }
                     
                     Toastify({
-                        text: `${itemType === 'directory' ? 'Folder' : 'File'} deleted successfully`,
+                        text: `${itemType === 'directory' ? '文件夹' : '文件'}已删除`,
                         duration: 3000,
                         gravity: "bottom",
                         position: "right",
@@ -1421,7 +1421,7 @@
                 } catch (error) {
                     console.error('Delete failed:', error);
                     Toastify({
-                        text: `Delete failed: ${error.message}`,
+                        text: `删除失败：${error.message}`,
                         duration: 3000,
                         gravity: "bottom",
                         position: "right",
@@ -1465,7 +1465,7 @@
                 
                 const newName = this.renameInput.value.trim();
                 if (!newName) {
-                    alert('Please enter a valid name');
+                    alert('请输入有效的名称');
                     return;
                 }
                 
@@ -1487,13 +1487,13 @@
                     
                     if (!response.ok) {
                         const error = await response.json();
-                        throw new Error(error.error || 'Rename failed');
+                        throw new Error(error.error || '重命名失败');
                     }
                     
                     const result = await response.json();
                     
                     Toastify({
-                        text: result.message,
+                        text: `${this.currentRenameData.itemType === 'directory' ? '文件夹' : '文件'}重命名成功`,
                         duration: 3000,
                         gravity: "bottom",
                         position: "right",
@@ -1507,7 +1507,7 @@
                 } catch (error) {
                     console.error('Rename failed:', error);
                     Toastify({
-                        text: `Rename failed: ${error.message}`,
+                        text: `重命名失败：${error.message}`,
                         duration: 3000,
                         gravity: "bottom",
                         position: "right",

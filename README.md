@@ -1,365 +1,236 @@
 # DumbDrop
 
-A stupid simple file upload application that provides a clean, modern interface for dragging and dropping files. Built with Node.js and vanilla JavaScript.
+一个极简、现代的文件上传工具，支持拖拽上传文件与文件夹，基于 Node.js 与原生 JavaScript 构建。
 
 ![DumbDrop](https://github.com/user-attachments/assets/1b909d26-9ead-4dc7-85bc-8bfda0d366c1)
 
-No auth (unless you want it now!), no storage, no nothing. Just a simple file uploader to drop dumb files into a dumb folder.
+开箱即用，无需繁琐配置（可选开启 PIN 密码保护），把文件拖进去即可直接落盘到指定目录。
 
-## Table of Contents
+> 本仓库为 `DumbWareio/DumbDrop` 的中文优化分支，已修复中文/Unicode 文件名上传被截断的问题、完成界面与文档中文化，并配置 GitHub Actions 自动构建发布至 GHCR（`ghcr.io/xiuluo/dumbdrop`）。
 
-- [Quick Start](#quick-start)
-- [Production Deployment with Docker](#production-deployment-with-docker)
-- [Local Development (Recommended Quick Start)](LOCAL_DEVELOPMENT.md)
-- [Features](#features)
-- [Configuration](#configuration)
-- [Security](#security)
-- [Technical Details](#technical-details)
-- [Demo Mode](demo.md)
-- [Contributing](#contributing)
-- [License](#license)
+## 目录
 
-## Quick Start
+- [快速开始](#快速开始)
+- [功能特性](#功能特性)
+- [配置说明](#配置说明)
+- [安全机制](#安全机制)
+- [技术栈](#技术栈)
+- [参与贡献](#参与贡献)
+- [许可证](#许可证)
 
-### Option 1: Docker (For Dummies)
+## 快速开始
+
+### 方式一：Docker 一键运行
 
 ```bash
-# Pull and run with one command
-docker run -p 3000:3000 -v ./uploads:/app/uploads dumbwareio/dumbdrop:latest
+# 一条命令拉取并启动
+docker run -p 3000:3000 -v ./uploads:/app/uploads ghcr.io/xiuluo/dumbdrop:latest
 ```
 
-1. Go to http://localhost:3000
-2. Upload a File - It'll show up in ./uploads
-3. Celebrate on how dumb easy this was
+1. 浏览器打开 `http://localhost:3000`
+2. 拖入文件即可自动保存到宿主机 `./uploads` 目录
 
-### Option 2: Docker Compose (For Dummies who like customizing)
+### 方式二：Docker Compose 部署（推荐）
 
-Create a `docker-compose.yml` file:
+创建 `docker-compose.yml`：
 
 ```yaml
 services:
   dumbdrop:
-    image: dumbwareio/dumbdrop:latest
+    image: ghcr.io/xiuluo/dumbdrop:latest
+    container_name: dumbdrop
+    restart: unless-stopped
     ports:
       - 3000:3000
     volumes:
-      # Where your uploaded files will land
+      # 上传文件的宿主机存储目录
       - ./uploads:/app/uploads
     environment:
-      # Explicitly set upload directory inside the container
+      # 容器内上传目录路径
       UPLOAD_DIR: /app/uploads
-      # The title shown in the web interface
+      # 页面显示的站点标题
       DUMBDROP_TITLE: DumbDrop
-      # Maximum file size in MB
+      # 单文件大小上限（单位：MB）
       MAX_FILE_SIZE: 1024
-      # Optional PIN protection (leave empty to disable)
+      # 可选 PIN 码保护（留空则关闭）
       DUMBDROP_PIN: 123456
-      # Upload without clicking button
+      # 选择文件后是否自动上传
       AUTO_UPLOAD: false
-      # The base URL for the application
-      # You must update this to the url you use to access your site
+      # 是否展示已上传文件列表（支持下载、重命名、删除）
+      SHOW_FILE_LIST: true
+      # 应用访问地址（子路径部署需保留末尾斜杠）
       BASE_URL: http://localhost:3000
 ```
 
-Then run:
+启动服务：
 
 ```bash
 docker compose up -d
 ```
 
-1. Go to http://localhost:3000
-2. Upload a File - It'll show up in ./uploads
-3. Rejoice in the glory of your dumb uploads
+1. 访问 `http://localhost:3000`
+2. 上传文件后将直接保存在 `./uploads`
 
-> **Note:** The `UPLOAD_DIR` environment variable is now explicitly set to `/app/uploads` in the container. The Dockerfile only creates the `uploads` directory, not `local_uploads`. The host directory `./uploads` is mounted to `/app/uploads` for persistent storage.
+> **提示**：容器内建议显式设置 `UPLOAD_DIR=/app/uploads`，并将宿主机目录挂载到 `/app/uploads` 实现持久化存储。
 
-### Option 3: Running Locally (For Developers)
+### 方式三：本地开发运行
 
-For local development setup, troubleshooting, and advanced usage, see the dedicated guide:
+本地开发环境搭建与调试说明请参阅：[本地开发指南](LOCAL_DEVELOPMENT.md)。
 
-👉 [Local Development Guide](LOCAL_DEVELOPMENT.md)
+## 功能特性
 
-## Features
+- 🚀 支持拖拽上传文件与文件夹
+- 📁 支持多文件批量选择与分片断点重试上传
+- 🀄 完整保留中文及其他 Unicode 文件名与目录名
+- 🎨 简洁响应式界面，内置浅色/深色主题切换
+- 📦 提供多架构 Docker 镜像（`linux/amd64`、`linux/arm64`）
+- 📂 文件夹上传自动保持原有目录结构
+- 🔒 可选 PIN 密码访问保护
+- 📱 适配移动端浏览器
+- 🔔 支持通过 Apprise 发送上传通知
+- ⚡ 前端零框架依赖，轻量快速
+- 🛡️ 内置路径穿越校验、限流与防伪造 IP 保护
+- 💾 可配置单文件大小上限与允许的扩展名白名单
+- 📋 可选开启已上传文件管理（查看、下载、重命名、删除）
 
-- 🚀 Drag and drop file uploads
-- 📁 Multiple file selection
-- 🎨 Clean, responsive UI with Dark Mode
-- 📦 Docker support with easy configuration
-- 📂 Directory upload support (maintains structure)
-- 🔒 Optional PIN protection
-- 📱 Mobile-friendly interface
-- 🔔 Configurable notifications via Apprise
-- ⚡ Zero dependencies on client-side
-- 🛡️ Built-in security features
-- 💾 Configurable file size limits
-- 🎯 File extension filtering
-- 📋 Optional file listing with download/delete functionality
+## 配置说明
 
-## Configuration
+### 环境变量
 
-### Environment Variables
+| 变量名 | 说明 | 默认值 | 是否必填 |
+| --- | --- | --- | --- |
+| `PORT` | 服务监听端口 | `3000` | 否 |
+| `BASE_URL` | 应用访问根地址 | `http://localhost:PORT` | 否 |
+| `MAX_FILE_SIZE` | 单文件最大体积（MB） | `1024` | 否 |
+| `DUMBDROP_PIN` | PIN 码保护（4-10 位数字） | 无 | 否 |
+| `DUMBDROP_TITLE` | 页面顶部显示的标题 | `DumbDrop` | 否 |
+| `APPRISE_URL` | Apprise 通知推送地址 | 无 | 否 |
+| `APPRISE_MESSAGE` | 通知消息模板 | `New file uploaded {filename} ({size}), Storage used {storage}` | 否 |
+| `APPRISE_SIZE_UNIT` | 通知体积单位（`B`/`KB`/`MB`/`GB`/`TB`/`Auto`） | `Auto` | 否 |
+| `AUTO_UPLOAD` | 选择或拖入文件后自动开始上传 | `false` | 否 |
+| `SHOW_FILE_LIST` | 显示已上传文件列表（含下载/重命名/删除） | `false` | 否 |
+| `ALLOWED_EXTENSIONS` | 允许上传的扩展名列表（英文逗号分隔） | 无（不限制） | 否 |
+| `ALLOWED_IFRAME_ORIGINS`（已废弃，请改用 `ALLOWED_ORIGINS`） | 允许通过 iframe 嵌入的来源列表 | 无 | 否 |
+| `ALLOWED_ORIGINS` | CORS 允许的来源（逗号分隔，会自动包含 `BASE_URL`） | `*` | 否 |
+| `UPLOAD_DIR` | 上传存储目录（Docker/生产环境推荐 `/app/uploads`） | 无（回退至 `LOCAL_UPLOAD_DIR`） | 否 |
+| `LOCAL_UPLOAD_DIR` | 本地开发上传目录 | `./local_uploads` | 否 |
+| `TRUST_PROXY` | 是否信任反向代理头（`X-Forwarded-For`） | `false` | 否 |
+| `TRUSTED_PROXY_IPS` | 受信任的反代 IP 列表（逗号分隔，需开启 `TRUST_PROXY=true`） | 无 | 否 |
 
-| Variable                                                 | Description                                                                                                                           | Default                                                       | Required |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | -------- |
-| PORT                                                     | Server port                                                                                                                           | 3000                                                          | No       |
-| BASE_URL                                                 | Base URL for the application                                                                                                          | http://localhost:PORT                                         | No       |
-| MAX_FILE_SIZE                                            | Maximum file size in MB                                                                                                               | 1024                                                          | No       |
-| DUMBDROP_PIN                                             | PIN protection (4-10 digits)                                                                                                          | None                                                          | No       |
-| DUMBDROP_TITLE                                           | Site title displayed in header                                                                                                        | DumbDrop                                                      | No       |
-| APPRISE_URL                                              | Apprise URL for notifications                                                                                                         | None                                                          | No       |
-| APPRISE_MESSAGE                                          | Notification message template                                                                                                         | New file uploaded {filename} ({size}), Storage used {storage} | No       |
-| APPRISE_SIZE_UNIT                                        | Size unit for notifications (B, KB, MB, GB, TB, or Auto)                                                                              | Auto                                                          | No       |
-| AUTO_UPLOAD                                              | Enable automatic upload on file selection                                                                                             | false                                                         | No       |
-| SHOW_FILE_LIST                                           | Enable file listing with download and delete functionality                                                                            | false                                                         | No       |
-| ALLOWED_EXTENSIONS                                       | Comma-separated list of allowed file extensions                                                                                       | None                                                          | No       |
-| ALLOWED_IFRAME_ORIGINS (deprecated: see ALLOWED_ORIGINS) | Comma-separated list of origins allowed to embed the app in an iframe                                                                 | None                                                          | No       |
-| ALLOWED_ORIGINS                                          | You can restrict CORS to your BASE_URL or a comma-separated list of specified origins, which will automatically include your base_url | '\*'                                                          | No       |
-| UPLOAD_DIR                                               | Directory for uploads (Docker/production; should be `/app/uploads` in container)                                                      | None (see LOCAL_UPLOAD_DIR fallback)                          | No       |
-| LOCAL_UPLOAD_DIR                                         | Directory for uploads (local dev, fallback: './local_uploads')                                                                        | ./local_uploads                                               | No       |
-| TRUST_PROXY                                              | Trust proxy headers (X-Forwarded-For) - only enable if behind a reverse proxy                                                         | false                                                         | No       |
-| TRUSTED_PROXY_IPS                                        | Comma-separated list of trusted proxy IPs (optional, requires TRUST_PROXY=true)                                                       | None                                                          | No       |
+- **UPLOAD_DIR**：生产/容器环境优先使用 `UPLOAD_DIR`；未设置时回退到 `LOCAL_UPLOAD_DIR`（默认 `./local_uploads`）。
+- **BASE_URL**：若部署在子路径下（如 `https://example.com/drop/`），请务必保留末尾斜杠 `/`；根目录部署则填写 `https://example.com/`。
 
-- **UPLOAD_DIR** is used in Docker/production. If not set, LOCAL_UPLOAD_DIR is used for local development. If neither is set, the default is `./local_uploads`.
-- **Docker Note:** The Dockerfile now only creates the `uploads` directory inside the container. The host's `./local_uploads` is mounted to `/app/uploads` and should be managed on the host system.
-- **BASE_URL**: If you are deploying DumbDrop under a subpath (e.g., `https://example.com/watchfolder/`), you **must** set `BASE_URL` to the full path including the trailing slash (e.g., `https://example.com/watchfolder/`). All API and asset requests will be prefixed with this value. If you deploy at the root, use `https://example.com/`.
-- **BASE_URL** must end with a trailing slash. The app will fail to start if this is not the case.
-
-See `.env.example` for a template and more details.
+完整模板可参考 `.env.example`。
 
 <details>
-<summary>Reverse Proxy Configuration (TRUST_PROXY)</summary>
+<summary>反向代理配置（TRUST_PROXY）</summary>
 
-### Important Security Notice
+### 安全提示
 
-By default, DumbDrop **does not** trust proxy headers like `X-Forwarded-For`. This prevents attackers from spoofing IP addresses to bypass rate limiting and PIN brute-force protection.
+默认情况下，DumbDrop **不会**信任 `X-Forwarded-For` 等代理请求头，以防止攻击者伪造 IP 绕过限流和 PIN 暴力破解防护。
 
-### When to Enable TRUST_PROXY
+### 何时开启
 
-Only enable `TRUST_PROXY=true` if you are deploying DumbDrop behind a **trusted reverse proxy** such as:
-- Nginx
-- Apache
-- Caddy
-- Traefik
-- Cloudflare
-- Other CDN or load balancer
-
-### Basic Configuration
-
-If behind a single reverse proxy:
+仅当你将 DumbDrop 部署在受信任的反向代理（如 Nginx、Caddy、Traefik、Cloudflare 等）之后时才开启：
 
 ```env
 TRUST_PROXY=true
+TRUSTED_PROXY_IPS=172.17.0.1,127.0.0.1
 ```
 
-### Advanced Configuration (Recommended)
-
-For additional security, specify the exact IP addresses of your trusted proxies:
-
-```env
-TRUST_PROXY=true
-TRUSTED_PROXY_IPS=172.17.0.1,10.0.0.1
-```
-
-**Common proxy IPs:**
-- Docker default bridge: `172.17.0.1`
-- Docker Compose networks: Check with `docker network inspect <network_name>`
-- Nginx/Apache on same host: `127.0.0.1` or `::1`
-- External proxy: Use the actual IP of your proxy server
-
-### Security Warnings
-
-⚠️ **DO NOT enable `TRUST_PROXY` if:**
-- DumbDrop is directly accessible from the internet
-- You are unsure whether you have a reverse proxy
-- You cannot verify the proxy IP addresses
-
-⚠️ **Enabling proxy trust without a properly configured reverse proxy allows attackers to bypass security measures by spoofing headers.**
-
-### Examples for Common Setups
-
-**Nginx Reverse Proxy:**
-```env
-TRUST_PROXY=true
-TRUSTED_PROXY_IPS=172.17.0.1
-```
-
-**Cloudflare:**
-```env
-TRUST_PROXY=true
-# List Cloudflare IPs or use their published IP ranges
-```
-
-**Direct Access (No Proxy):**
-```env
-# TRUST_PROXY=false (default - no need to set)
-```
+常见代理 IP：
+- Docker 默认网桥：`172.17.0.1`
+- 同机 Nginx/Apache：`127.0.0.1` 或 `::1`
+- 外部反代服务器：填写实际代理 IP
 
 </details>
 
 <details>
-<summary>ALLOWED_IFRAME_ORIGINS (DEPRECATED: see ALLOWED_ORIGINS)</summary>
+<summary>跨域配置（ALLOWED_ORIGINS）</summary>
 
-- This is now deprecated but still works for backwards compatibility
-- ALLOWED_IFRAME_ORIGINS will be used as a fallback if ALLOWED_ORIGINS is not set
-- Please update to ALLOWED_ORIGINS for future compatibility
-
-~~To allow this app to be embedded in an iframe on specific origins (such as Organizr), set the `ALLOWED_IFRAME_ORIGINS` environment variable. For example:~~
+默认值为 `*`。如需限制仅允许指定域名访问，可按逗号分隔配置：
 
 ```env
-ALLOWED_IFRAME_ORIGINS=https://organizr.example.com,https://myportal.com
+ALLOWED_ORIGINS=https://portal.example.com,http://192.168.1.10:3000
 ```
 
-- ~~If not set, the app will only allow itself to be embedded in an iframe on the same origin (default security).~~
-- ~~If set, the app will allow embedding in iframes on the specified origins and itself.~~
-- ~~**Security Note:** Only add trusted origins. Allowing arbitrary origins can expose your app to clickjacking and other attacks.~~
-</details>
-
-<details>
-<summary>ALLOWED_ORIGINS</summary>
-
-By default `ALLOWED_ORIGINS` is set to '\*'
-
-```env
-ALLOWED_ORIGINS=https://organizr.example.com,https://myportal.com,http://internalip:port
-```
-
-- If you would like to restrict CORS to your BASE_URL, you can set it like this: `ALLOWED_ORIGINS=http://localhost:3000`
-- If you would like to allow multiple origins, you can set it like this: `ALLOWED_ORIGINS=http://internalip:port,https://subdomain.domain.tld`
-  - This will automatically include your BASE_URL in the list of allowed origins.
-  </details>
-
-<details>
-<summary>File Extension Filtering</summary>
-
-To restrict which file types can be uploaded, set the `ALLOWED_EXTENSIONS` environment variable. For example:
-
-```env
-ALLOWED_EXTENSIONS=.jpg,.jpeg,.png,.pdf,.doc,.docx,.txt
-```
-
-If not set, all file extensions will be allowed.
+配置后会自动把 `BASE_URL` 加入白名单。
 
 </details>
 
 <details>
-<summary>File Listing and Management</summary>
+<summary>文件扩展名过滤（ALLOWED_EXTENSIONS）</summary>
 
-To enable the file listing feature that shows uploaded files with download and delete functionality, set the `SHOW_FILE_LIST` environment variable:
+如需限制允许上传的文件类型，可设置：
 
 ```env
-SHOW_FILE_LIST=true
+ALLOWED_EXTENSIONS=.jpg,.jpeg,.png,.pdf,.doc,.docx,.txt,.md
 ```
 
-When enabled, this feature provides:
-
-- **File Listing**: Displays all uploaded files and folders in a hierarchical structure
-- **Download**: Direct download links for individual files
-- **Delete**: Ability to delete files and entire folders (including all contents)
-- **Statistics**: Shows total number of files and total storage used
-- **Refresh**: Manual refresh button to update the file list
-- **Folder Support**: Properly displays folder structures with nested files
-
-**Security Note:** The file listing respects the same security measures as the upload functionality. If a PIN is configured, users must authenticate before accessing file management features.
-
-The file list automatically refreshes after successful uploads to keep the display current.
+不设置则默认允许所有扩展名。
 
 </details>
 
 <details>
-<summary>Notification Setup</summary>
+<summary>已上传文件管理（SHOW_FILE_LIST）</summary>
 
-#### Message Templates
+设置 `SHOW_FILE_LIST=true` 后，页面下方将展示已上传文件列表，支持：
+- **目录树展示**：完整展示文件与嵌套文件夹结构
+- **下载**：支持单文件直链下载（兼容中文文件名）
+- **重命名**：支持在线修改文件与文件夹名称
+- **删除**：支持删除单文件或递归删除整个文件夹
+- **容量统计与刷新**：显示文件总数、占用空间，上传完成后自动刷新
 
-The notification message supports the following placeholders:
+若已启用 PIN 保护，文件管理接口同样需要通过 PIN 认证。
 
-- `{filename}`: Name of the uploaded file
-- `{size}`: Size of the file (formatted according to APPRISE_SIZE_UNIT)
-- `{storage}`: Total size of all files in upload directory
-
-Example message template:
-
-```env
-APPRISE_MESSAGE: New file uploaded {filename} ({size}), Storage used {storage}
-```
-
-Size formatting examples:
-
-- Auto (default): Chooses nearest unit (e.g., "1.44MB", "256KB")
-- Fixed unit: Set APPRISE_SIZE_UNIT to B, KB, MB, GB, or TB
-
-Both {size} and {storage} use the same formatting rules based on APPRISE_SIZE_UNIT.
-
-#### Notification Support
-
-- Integration with [Apprise](https://github.com/caronc/apprise?tab=readme-ov-file#supported-notifications) for flexible notifications
-- Support for all Apprise notification services
-- Customizable notification messages with filename templating
-- Optional - disabled if no APPRISE_URL is set
 </details>
 
-## Security
+<details>
+<summary>通知推送配置（Apprise）</summary>
 
-### Features
+支持集成 [Apprise](https://github.com/caronc/apprise?tab=readme-ov-file#supported-notifications) 推送上传通知，消息模板支持以下占位符：
+- `{filename}`：上传的文件名
+- `{size}`：文件大小（按 `APPRISE_SIZE_UNIT` 格式化）
+- `{storage}`：上传目录总占用空间
 
-- Variable-length PIN support (4-10 digits)
-- Constant-time PIN comparison
-- Input sanitization
-- Rate limiting with IP-based tracking
-- Protection against IP spoofing attacks
-- Configurable proxy trust for reverse proxy deployments
-- File extension filtering
-- No client-side PIN storage
-- Secure file handling
+示例：
 
-### Security Best Practices
+```env
+APPRISE_MESSAGE=已上传新文件 {filename} ({size})，当前已用空间 {storage}
+```
 
-1. **PIN Protection**: Always set a strong PIN when deploying publicly
-2. **Proxy Trust**: Only enable `TRUST_PROXY` when behind a verified reverse proxy
-3. **HTTPS**: Use HTTPS in production (handled by your reverse proxy)
-4. **File Extensions**: Restrict allowed file types using `ALLOWED_EXTENSIONS` if possible
-5. **Regular Updates**: Keep DumbDrop and its dependencies up to date
+未设置 `APPRISE_URL` 时自动关闭通知功能。
 
-## Technical Details
+</details>
 
-### Stack
+## 安全机制
 
-- **Backend**: Node.js (>=20.0.0) with Express
-- **Frontend**: Vanilla JavaScript (ES6+)
-- **Container**: Docker with multi-stage builds
-- **Security**: Express security middleware
-- **Upload**: Chunked file handling via Multer
-- **Notifications**: Apprise integration
+- 支持 4–10 位可变长度 PIN 码，服务端常量时间比对，客户端不持久化存储 PIN
+- 文件名安全清洗：保留中文与 Unicode 字符，过滤路径穿越符、控制字符、危险符号与 Windows 保留名，并控制 UTF-8 字节长度
+- 基于 IP 的请求限流与防 IP 伪造机制
+- 支持扩展名白名单与反向代理信任列表
 
-### Dependencies
+### 安全建议
 
-- express: Web framework
-- multer: File upload handling
-- apprise: Notification system
-- cors: Cross-origin resource sharing
-- dotenv: Environment configuration
-- express-rate-limit: Rate limiting
+1. 公网部署时建议开启 `DUMBDROP_PIN` 保护
+2. 仅在受信任的反向代理后开启 `TRUST_PROXY`
+3. 生产环境通过反向代理启用 HTTPS
+4. 按需配置 `ALLOWED_EXTENSIONS` 限制上传类型
 
-## Contributing
+## 技术栈
 
-1. Fork the repository
-2. Create your feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes using conventional commits
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
+- **后端**：Node.js（>= 20.0.0）+ Express
+- **前端**：原生 JavaScript（ES6+）
+- **容器**：Docker 多阶段构建 + GitHub Actions 自动发布至 GHCR
+- **通知**：Apprise
 
-See [Local Development (Recommended Quick Start)](LOCAL_DEVELOPMENT.md) for local setup and guidelines.
+## 参与贡献
 
-## Support the Project
+1. Fork 本仓库
+2. 创建功能分支（`git checkout -b feature/your-feature`）
+3. 提交代码修改
+4. 推送分支并提交 Pull Request
 
-<a href="https://www.buymeacoffee.com/dumbware" target="_blank">
-  <img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" height="60">
-</a>
+## 许可证
 
----
-
-Made with ❤️ by [DumbWare.io](https://dumbware.io)
-
-## Future Features
-
-- Camera Upload for Mobile
-  > Got an idea? [Open an issue](https://github.com/dumbwareio/dumbdrop/issues) or [submit a PR](https://github.com/dumbwareio/dumbdrop/pulls)
+详见 [LICENSE](LICENSE)。

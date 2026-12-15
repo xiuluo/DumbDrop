@@ -167,12 +167,13 @@ describe('Security Tests', () => {
       assert.strictEqual(sanitized, safe);
     });
     
-    it('should handle Unicode characters', () => {
-      const unicode = 'файл.txt';
-      const sanitized = sanitizeFilenameSafe(unicode);
-      
-      // Should be sanitized to ASCII-safe format
-      assert.ok(sanitized.length > 0);
+    it('should preserve Unicode characters including Chinese filenames', () => {
+      assert.strictEqual(sanitizeFilenameSafe('файл.txt'), 'файл.txt');
+      assert.strictEqual(sanitizeFilenameSafe('NAS-运维冷启动手册.md'), 'NAS-运维冷启动手册.md');
+      assert.strictEqual(
+        sanitizePathPreserveDirsSafe('中文目录/NAS-运维冷启动手册.md'),
+        '中文目录/NAS-运维冷启动手册.md'
+      );
     });
   });
   

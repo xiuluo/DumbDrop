@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="light">
+<html lang="zh-CN" data-theme="light">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{SITE_TITLE}} - Login</title>
+    <title>{{SITE_TITLE}} - 登录</title>
     <link rel="stylesheet" href="styles.css">
     <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
     <style>
@@ -59,7 +59,7 @@
     <div class="login-container">
         <div class="pin-header">
             <h1>{{SITE_TITLE}}</h1>
-            <h2>Enter PIN</h2>
+            <h2>请输入访问 PIN 码</h2>
         </div>
         <form id="pin-form">
             <!-- PIN inputs will be dynamically added here -->
@@ -130,7 +130,6 @@
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ pin }),
                     credentials: 'include', // Ensure cookies are sent
-                    // redirect: 'follow' // Follow server redirects
                 });
                 const data = await response.json();
                 
@@ -138,11 +137,12 @@
                 if (data.success) {
                     window.location.href = '/';
                 } else {
-                    // Show error message
-                    document.getElementById('pin-error').textContent = data.error || 'Authentication failed';
-                    
                     // Determine if it's a lockout scenario
-                    const isLockedOut = data.error.includes('Too many PIN verification attempts');
+                    const rawError = data.error || '';
+                    const isLockedOut = rawError.includes('Too many PIN verification attempts');
+                    document.getElementById('pin-error').textContent = isLockedOut
+                        ? '尝试次数过多，请稍后再试'
+                        : (rawError === 'Invalid PIN' ? 'PIN 码错误，请重新输入' : (rawError || '验证失败'));
                     
                     const inputs = [...document.querySelectorAll('.pin-digit')];
                     if (isLockedOut) {
@@ -162,7 +162,7 @@
                 }
             } catch (err) {
                 console.error('Error verifying PIN:', err);
-                document.getElementById('pin-error').textContent = 'Error verifying PIN';
+                document.getElementById('pin-error').textContent = '验证 PIN 码时发生错误';
             }
         };
 
@@ -216,7 +216,7 @@
         fetch('/api/auth/pin-required')
             .then(response => {
                 if (response.status === 429) {
-                    throw new Error('Too many attempts. Please wait before trying again.');
+                    throw new Error('尝试次数过多，请稍后再试。');
                 }
                 return response.json();
             })
@@ -231,9 +231,9 @@
             })
             .catch(err => {
                 console.error('Error checking PIN requirement:', err);
-                const errorMessage = err.message === 'Too many attempts. Please wait before trying again.' 
+                const errorMessage = err.message === '尝试次数过多，请稍后再试。' 
                     ? err.message 
-                    : 'Error checking PIN requirement';
+                    : '检查 PIN 配置时出错';
                 document.getElementById('pin-error').textContent = errorMessage;
                 // Prevent refresh loop by disabling the PIN input form
                 const pinContainer = document.getElementById('pin-container');

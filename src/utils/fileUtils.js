@@ -148,7 +148,7 @@ async function getUniqueFolderPath(folderPath) {
 
 /**
  * Comprehensive filename sanitization for safe file storage
- * Removes spaces, special characters, and normalizes to ASCII-safe characters
+ * Preserves Unicode characters (e.g. Chinese/CJK) while stripping dangerous filesystem/control chars
  * @param {string} fileName - Original filename
  * @returns {string} Sanitized filename safe for all operating systems
  */
@@ -157,38 +157,39 @@ function sanitizeFilenameSafe(fileName) {
     return 'unnamed_file';
   }
 
+  // Strip any leading directory components (both / and \)
+  const rawBase = fileName.replace(/\\/g, '/').split('/').pop() || '';
+
   // Get the file extension first (preserve it)
-  const ext = path.extname(fileName);
-  let baseName = path.basename(fileName, ext);
+  const ext = path.extname(rawBase);
+  let baseName = path.basename(rawBase, ext);
 
   // If no base name after removing extension, use a default
   if (!baseName || baseName.trim() === '') {
     baseName = 'unnamed_file';
   }
 
-  // Step 1: Normalize Unicode characters to ASCII equivalents
+  // Step 1: Normalize Unicode to composed NFC form (preserves CJK & accented letters)
   baseName = baseName
-    .normalize('NFD') // Decompose Unicode characters
-    .replace(/[\u0300-\u036f]/g, '') // Remove diacritical marks
+    .normalize('NFC')
+    // Remove ASCII control characters (including null bytes) and bidi/zero-width spoofing chars
     // eslint-disable-next-line no-control-regex
-    .replace(/[^\x00-\x7F]/g, ''); // Remove non-ASCII characters
+    .replace(/[\u0000-\u001F\u007F\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '');
 
-  // Step 2: Replace spaces and common separators with underscores
+  // Step 2: Collapse whitespace to single spaces
+  baseName = baseName.replace(/\s+/g, ' ');
+
+  // Step 3: Remove filesystem-reserved, shell-dangerous, and path-traversal sequences
   baseName = baseName
-    .replace(/\s+/g, '_') // Replace all whitespace with underscores
-    .replace(/[+\-\s]+/g, '_'); // Replace + and - with underscores
+    .replace(/[<>:"/\\|?*]/g, '')
+    .replace(/[`"'$|;&(){}[\]]/g, '')
+    .replace(/[^\p{L}\p{M}\p{N}\-_. ]/gu, '')
+    .replace(/\.{2,}/g, '.')
+    .replace(/_{2,}/g, '_')
+    .replace(/^[-_.\s]+/, '')
+    .replace(/[-_.\s]+$/, '');
 
-  // Step 3: Remove or replace problematic characters
-  baseName = baseName
-    .replace(/[<>:"/\\|?*]/g, '') // Remove filesystem reserved characters
-    .replace(/[`"'$|;&<>(){}[\]]/g, '') // Remove shell/command problematic chars
-    .replace(/[~#%&*{}\\:<>?/+|"']/g, '') // Remove additional problematic chars
-    .replace(/[^\w\-_.]/g, '') // Keep only word chars, hyphens, underscores, dots
-    .replace(/_{2,}/g, '_') // Replace multiple underscores with single
-    .replace(/^[._-]+/, '') // Remove leading dots, underscores, hyphens
-    .replace(/[._-]+$/, ''); // Remove trailing dots, underscores, hyphens
-
-  // Step 4: Ensure the filename isn't empty and isn't reserved
+  // Step 4: Ensure the filename isn't empty
   if (!baseName || baseName.length === 0) {
     baseName = 'file';
   }
@@ -199,33 +200,36 @@ function sanitizeFilenameSafe(fileName) {
     'COM1', 'COM2', 'COM3', 'COM4', 'COM5', 'COM6', 'COM7', 'COM8', 'COM9',
     'LPT1', 'LPT2', 'LPT3', 'LPT4', 'LPT5', 'LPT6', 'LPT7', 'LPT8', 'LPT9'
   ];
-  
+
   if (reservedNames.includes(baseName.toUpperCase())) {
     baseName = baseName + '_file';
   }
 
-  // Step 6: Limit length (keep reasonable length, reserve space for extension)
-  const maxLength = 200; // Leave room for path length limits
-  if (baseName.length > maxLength) {
-    baseName = baseName.substring(0, maxLength);
+  // Step 6: Limit UTF-8 byte length (<= 200 bytes, safe for ext4/APFS 255-byte limit)
+  const maxBytes = 200;
+  if (Buffer.byteLength(baseName, 'utf8') > maxBytes) {
+    let truncated = '';
+    for (const ch of baseName) {
+      if (Buffer.byteLength(truncated + ch, 'utf8') > maxBytes) break;
+      truncated += ch;
+    }
+    baseName = truncated.replace(/[-_.\s]+$/, '') || 'file';
   }
 
   // Step 7: Clean up the extension too
   let cleanExt = ext;
   if (cleanExt) {
     cleanExt = cleanExt
-      .replace(/[^a-zA-Z0-9.]/g, '') // Only allow alphanumeric and dots in extension
-      .toLowerCase(); // Normalize to lowercase
-    
-    // Ensure extension starts with a dot
+      .replace(/[^a-zA-Z0-9.]/g, '')
+      .toLowerCase();
+
     if (cleanExt && !cleanExt.startsWith('.')) {
       cleanExt = '.' + cleanExt;
     }
   }
 
   const finalName = baseName + cleanExt;
-  
-  // Final safety check - if somehow we end up with an empty name
+
   if (!finalName || finalName === cleanExt) {
     return 'file' + (cleanExt || '.txt');
   }
